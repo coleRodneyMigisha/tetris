@@ -6,9 +6,13 @@ import pygame
 
 from tetrisLogic import COLUMNS, ROWS, Game, shapes
 
-CELL = 30
-BOARD_WIDTH, HEIGHT = COLUMNS * CELL, ROWS * CELL
-WIDTH = BOARD_WIDTH + 170
+ON_PHONE = hasattr(sys, 'getandroidapilevel')
+CELL = 90 if ON_PHONE else 30  # bigger cells keep a phone's sharp screen sharp
+BOARD_WIDTH = COLUMNS * CELL
+# A phone is tall, so the score goes above the board. A computer has room beside it.
+TOP = CELL * 5 // 3 if ON_PHONE else 0
+WIDTH = BOARD_WIDTH if ON_PHONE else BOARD_WIDTH + 170
+HEIGHT = TOP + ROWS * CELL
 BLACK, WHITE, GREY, LINE = (15, 15, 15), (240, 240, 240), (120, 120, 120), (35, 35, 35)
 colours = {
     'I': (92, 200, 200), 'O': (218, 188, 66), 'T': (170, 110, 200), 'S': (106, 191, 105),
@@ -16,8 +20,7 @@ colours = {
 }
 
 
-ON_PHONE = hasattr(sys, 'getandroidapilevel')
-touch_help = ('drag: move', 'tap: turn', 'pull: faster', 'flick down: drop', 'tap here: pause')
+touch_help = ('drag: move', 'tap: turn', 'pull: faster', 'flick down: drop', 'tap the score: pause')
 key_help = ('left, right: move', 'up: turn', 'down: faster', 'space: drop', 'P: pause', 'R: restart')
 
 
@@ -53,41 +56,62 @@ class Finger:
             game.rotate()
 
 
-def draw_cell(screen, colour, x, y, outline=0):
-    pygame.draw.rect(screen, colour, (x + 1, y + 1, CELL - 2, CELL - 2), outline, border_radius=4)
+def draw_cell(screen, colour, x, y, outline=0, size=CELL):
+    pygame.draw.rect(screen, colour, (x + 1, y + 1, size - 2, size - 2), outline, border_radius=size // 7)
 
 
-def draw(screen, fonts, game, paused):
-    big, small = fonts
-    screen.fill(BLACK)
+def draw_board(screen, game):
     for column in range(COLUMNS + 1):
-        pygame.draw.line(screen, LINE, (column * CELL, 0), (column * CELL, HEIGHT))
+        pygame.draw.line(screen, LINE, (column * CELL, TOP), (column * CELL, HEIGHT))
     for row in range(ROWS):
-        pygame.draw.line(screen, LINE, (0, row * CELL), (BOARD_WIDTH, row * CELL))
+        pygame.draw.line(screen, LINE, (0, TOP + row * CELL), (BOARD_WIDTH, TOP + row * CELL))
         for column, piece in enumerate(game.board[row]):
             if piece:
-                draw_cell(screen, colours[piece], column * CELL, row * CELL)
+                draw_cell(screen, colours[piece], column * CELL, TOP + row * CELL)
     if not game.over:
         for x, y in game.cells(y=game.landing_row()):
-            draw_cell(screen, GREY, x * CELL, y * CELL, 1)
+            draw_cell(screen, GREY, x * CELL, TOP + y * CELL, CELL // 30)
         for x, y in game.cells():
-            draw_cell(screen, colours[game.piece], x * CELL, y * CELL)
+            draw_cell(screen, colours[game.piece], x * CELL, TOP + y * CELL)
 
+
+def draw_side(screen, small, game):
+    """The score beside the board, on a computer."""
     left = BOARD_WIDTH + 20
     for index, text in enumerate((f'score {game.score}', f'level {game.level}', f'lines {game.lines}', '', 'next')):
         screen.blit(small.render(text, True, WHITE), (left, 20 + index * 28))
     for x, y in game.cells(shapes[game.next], 0, 0):
         draw_cell(screen, colours[game.next], left + x * CELL, 165 + y * CELL)
-    for index, text in enumerate(touch_help if ON_PHONE else key_help):
+    for index, text in enumerate(key_help):
         screen.blit(small.render(text, True, GREY), (left, HEIGHT - 170 + index * 26))
 
+
+def draw_top(screen, small, game):
+    """The score above the board, on a phone."""
+    screen.blit(small.render(f'score {game.score}', True, WHITE), (CELL // 3, CELL // 4))
+    screen.blit(small.render(f'level {game.level}   lines {game.lines}', True, GREY), (CELL // 3, CELL))
+    size = CELL // 2
+    for x, y in game.cells(shapes[game.next], 0, 0):
+        draw_cell(screen, colours[game.next], WIDTH - 5 * size + x * size, CELL // 3 + y * size, size=size)
+
+
+def draw(screen, fonts, game, paused):
+    big, small = fonts
+    screen.fill(BLACK)
+    draw_board(screen, game)
+    (draw_top if ON_PHONE else draw_side)(screen, small, game)
     if game.over or paused:
-        image = big.render('GAME OVER' if game.over else 'PAUSED', True, WHITE)
-        hint = small.render('tap to play again' if game.over else 'tap to carry on', True, WHITE)
-        place = image.get_rect(center=(BOARD_WIDTH / 2, HEIGHT / 2))
-        pygame.draw.rect(screen, BLACK, place.inflate(24, 70))
-        screen.blit(image, place)
-        screen.blit(hint, hint.get_rect(center=(BOARD_WIDTH / 2, HEIGHT / 2 + 32)))
+        lines = [(big, 'GAME OVER' if game.over else 'PAUSED'), (small, 'tap to play again' if game.over else 'tap to carry on')]
+        if ON_PHONE and not game.over:
+            lines += [(small, text) for text in touch_help]
+        images = [font.render(text, True, WHITE) for font, text in lines]
+        box = pygame.Rect(0, 0, max(i.get_width() for i in images) + CELL, sum(i.get_height() for i in images) + CELL)
+        box.center = BOARD_WIDTH // 2, TOP + ROWS * CELL // 2
+        pygame.draw.rect(screen, BLACK, box)
+        y = box.top + CELL // 2
+        for image in images:
+            screen.blit(image, image.get_rect(midtop=(box.centerx, y)))
+            y += image.get_height()
 
 
 def main():
@@ -95,7 +119,7 @@ def main():
     pygame.display.set_icon(pygame.image.load(Path(__file__).with_name('tetris_logo.png')))
     pygame.display.set_caption('tetris')
     screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.SCALED | pygame.RESIZABLE)
-    fonts = pygame.font.Font(None, 56), pygame.font.Font(None, 24)
+    fonts = pygame.font.Font(None, CELL * 56 // 30), pygame.font.Font(None, CELL * 24 // 30)
     pygame.key.set_repeat(180, 50)
     clock, game, paused, waited = pygame.time.Clock(), Game(), False, 0
     finger = touched = None  # touched: the board as it was when the finger went down
@@ -115,7 +139,7 @@ def main():
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if game.over:
                     game, paused, waited = Game(), False, 0
-                elif paused or event.pos[0] > BOARD_WIDTH:
+                elif paused or event.pos[0] > BOARD_WIDTH or event.pos[1] < TOP:
                     paused = not paused
                 else:
                     finger, touched = Finger(event.pos), game.board
