@@ -17,5 +17,8 @@ python tetrisUI.py
 
 The logic is in tetrisLogic.py if you want to see how it works. To run the tests: `python -m unittest testTetris.py`
 
+It works on Android too. Get the APK from the Releases page, open it on your phone and allow the install (on a Samsung, you may have to switch off Auto Blocker first)
+Drag to move, tap to turn, pull down to go faster, flick down to drop, tap the score to pause
+
 Feel free to try it out
 Thank You!
